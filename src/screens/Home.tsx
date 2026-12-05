@@ -9,8 +9,8 @@ import { byKind } from '../lib/accounts';
 import { normWords, txMerchant, txPhoto } from '../lib/merchants';
 import type { Tx } from '../lib/types';
 import { go, useApp, useTxs } from '../store';
-import { Icon, Loading } from '../ui';
-import { BalanceSummary, Button, Delta, HomeHeader, MonthPulse, RingRail, HomeHeaderButton, KaiButton, Loader, MenuButton, SpendChart, SummarySkeleton } from '../ds';
+import { Emo, Icon, Loading } from '../ui';
+import { BalanceSummary, Button, Delta, HomeHeader, ListGroup, ListRow, MonthPulse, Progress, HomeHeaderButton, KaiButton, Loader, MenuButton, SpendChart, SummarySkeleton } from '../ds';
 import { TxSheet } from '../ui/TxSheet';
 import { usePendingCount } from '../ui/AppMenu';
 import { openKai } from '../ui/Kai';
@@ -221,28 +221,40 @@ export function SpendOverview({ h }: { h: HomeSummary }) {
       end={h.ends[1]}
       stats={[
         neg ? { label: 'Días que quedan', value: String(h.daysLeft) } : { label: `Por día · ${h.daysLeft === 1 ? 'queda 1' : `quedan ${h.daysLeft}`}`, value: amount(avail / h.daysLeft, cur, fx), unit },
-        { label: h.spentPct != null && h.spentPct !== 0 ? <>Gastado · <Delta variant="arrow" value={`${Math.abs(h.spentPct)}%`} tone={h.spentPct < 0 ? 'good' : 'bad'} direction={h.spentPct < 0 ? 'down' : 'up'} /></> : 'Gastado', value: amount(h.spent, cur, fx), unit },
+        { label: h.spentPct != null && h.spentPct !== 0 ? <>Gastado · <Delta variant="arrow" value={`${Math.abs(h.spentPct)}%`} tone={h.spentPct < 0 ? 'good' : 'neutral'} direction={h.spentPct < 0 ? 'down' : 'up'} /></> : 'Gastado', value: amount(h.spent, cur, fx), unit },
       ]}
     />
   ) : <BalanceSummary label={s.def.label} value={amount(total, cur, fx)} unit={unit} delta={delta} />;
-  const rings = h.attention.length > 0 && (
-    <RingRail
-      className="home-rings"
-      label="Límites que piden atención"
-      items={h.attention.map(({ p, pct, overWeek }) => {
+  // Limits that need a look: stacked rows, calm on purpose (no red, nothing that scolds). Going over reads as a fact.
+  const limits = h.attention.length > 0 && (
+    <ListGroup
+      className="home-limits"
+      title="Tus límites"
+      action={<a href="#/categorias">Ver todos</a>}
+    >
+      {h.attention.slice(0, 3).map(({ p, pct, overWeek }) => {
         const c = p.cats[0];
-        return {
-          key: p.line.id, name: c.name, face: c.emoji, value: Math.min(pct, 1), tone: pct >= 1 ? 'destructive' as const : 'warning' as const, href: `#/categoria/${c.id}`,
-          label: p.left < 0 ? `${c.name}: te pasaste por ${amount(-p.left, cur, fx)} ${unit}` : `${c.name}: ${Math.round(pct * 100)}% usado${overWeek ? ', arriba del ritmo de la semana' : ''}`,
-        };
+        const over = p.left < 0;
+        return (
+          <ListRow
+            key={p.line.id}
+            leading={<Emo e={c.emoji} color={c.color} size={40} />}
+            title={c.name}
+            detail={over ? `${amount(-p.left, cur, fx)} ${unit} sobre el límite` : pct >= 1 ? 'Llegaste al límite' : `Quedan ${amount(p.left, cur, fx)} ${unit}`}
+            value={`${Math.round(pct * 100)}%`}
+            valueDetail={overWeek && !over ? 'Ritmo alto esta semana' : undefined}
+            below={<Progress value={Math.min(pct, 1)} size="sm" label={`${c.name}: ${Math.round(pct * 100)}% del límite`} />}
+            href={`#/categoria/${c.id}`}
+            chevron
+          />
+        );
       })}
-    />
+    </ListGroup>
   );
 
   return (
     <>
       {shown || !h.loading ? top : <Loader><SummarySkeleton /></Loader>}
-      {rings}
       <SpendChart
         bars={shown?.bars ?? []}
         format={(n) => amount(n, cur, fx)}
@@ -253,6 +265,7 @@ export function SpendOverview({ h }: { h: HomeSummary }) {
         label={`Gasto, ${s.def.label}`}
         ends={s.def.ends}
       />
+      {limits}
     </>
   );
 }
