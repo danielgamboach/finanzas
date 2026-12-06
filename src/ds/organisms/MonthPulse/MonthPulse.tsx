@@ -37,7 +37,7 @@ export function MonthPulse({ label, value, unit, negative, used, today, start, e
         <span className="ds-pulse__label">{label}</span>
         <span className="ds-pulse__status"><span className="ds-pulse__dot" aria-hidden="true" />{status}</span>
       </div>
-      <Money value={value} unit={unit} size="large" tone="default" />
+      <Money value={value} unit={unit} size="large" tone={negative ? 'negative' : 'default'} />
       <div className="ds-pulse__bar" role="img" aria-label={`Usado ${Math.round(u * 100)}% del dinero con ${Math.round(t * 100)}% del mes`}>
         <span className="ds-pulse__fill" style={{ width: `${u * 100}%` }} />
         <span className="ds-pulse__tick" style={{ left: `${t * 100}%` }} />

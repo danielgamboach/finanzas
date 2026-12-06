@@ -8,6 +8,3 @@
 .ds-delta--arrow { gap: 0; font-size: var(--text-xs); line-height: var(--text-xs--line-height); }
 .ds-delta--arrow.ds-delta--good { color: var(--success); }
 .ds-delta--arrow.ds-delta--bad { color: var(--destructive); }
-
-.ds-delta--arrow.ds-delta--neutral, .ds-delta--text.ds-delta--neutral { color: var(--muted-foreground); }
-.ds-delta--pill.ds-delta--neutral { background: var(--secondary); color: var(--secondary-foreground); }

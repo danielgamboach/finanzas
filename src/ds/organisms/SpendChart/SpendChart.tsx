@@ -3,9 +3,9 @@ import { RangeWheel, type RangeWheelOption } from '../../molecules/RangeWheel/Ra
 import './SpendChart.css';
 
 export interface SpendChartBar {
-  /** Spend in this slot; null when it's still in the future (the line stops before it, not counted). */
+  /** Spend in this bar; null when it's still in the future (drawn faint, not counted). */
   value: number | null;
-  /** The same slot in the period it's compared with; null when that period has none. */
+  /** The same bar in the period it's compared with; null when that period has none. */
   prev: number | null;
   /** "Martes 27 oct", "Semana del 3 al 9 ago" */
   title: string;
@@ -16,20 +16,35 @@ export interface SpendChartBar {
   prevLabel: string;
 }
 
-const H = 64; // px, the drawing area (the tooltip lives in the 40 px above it)
-const PAD = 4; // px, breathing room at the top and bottom of the lines
+const MIN = 4; // px, an empty bar
+const LOW = 7; // px, the smallest bar with any spend (so a little stands apart from nothing)
+const MAX = 56;
+const KNEE = 0.82; // share of the height for the ordinary days
 
-/** Running total of a series; a null (future) slot stays null so the line stops there. */
-function running(values: (number | null)[]): (number | null)[] {
-  let sum = 0;
-  return values.map((v) => (v === null ? null : (sum += v)));
+/**
+ * Bar height for a spend. Daily spend is lopsided: most days are small and a few (rent, the big shop) are huge,
+ * so a plain scale flattens the ordinary days into the floor. The scale bends at the busy end of the ordinary
+ * days (the 85th percentile of the days with spend): below it heights are linear, so a 20.000 day is clearly
+ * four times a 5.000 day; above it they grow on a log curve into the top of the chart, still ordered by size.
+ */
+export function spendScale(values: number[]) {
+  const pos = values.filter((v) => v > 0).sort((a, b) => a - b);
+  const max = pos[pos.length - 1] ?? 1;
+  const p85 = pos.length >= 5 ? pos[Math.floor((pos.length - 1) * 0.85)] : max;
+  // only bend when there really are outliers; otherwise the whole height is linear
+  const knee = p85 * 1.25 < max ? p85 * 1.15 : max;
+  return (v: number | null | undefined) => {
+    if (!v || v <= 0) return MIN;
+    const t = v <= knee ? (v / knee) * (knee < max ? KNEE : 1) : KNEE + (1 - KNEE) * (Math.log(v / knee) / Math.log(max / knee));
+    return Math.round(LOW + (MAX - LOW) * Math.min(1, t));
+  };
 }
 
 /**
- * Spend as two quiet lines: the running total of this period and of the one before it, drawn on the same scale
- * so the gap between them is honest (above the old line means more spent by now). The ranges sit underneath on a
- * sideways wheel (the chosen one in the middle). Touch, drag or hover: a marker follows the finger and the
- * tooltip gives both totals up to that point. Both ends of the range are labeled under the lines.
+ * Spend as thin vertical bars (half hours, quarter days, days or weeks) with the ranges underneath on a sideways
+ * wheel (the chosen one sits in the middle). Heights follow `spendScale`, so ordinary days are told apart.
+ * Touch, drag or hover a bar: it lights up, the same bar of the previous period shows behind it as a
+ * wider ghost, and the tooltip compares both. Both ends of the range are labeled under the bars.
  */
 export function SpendChart<T extends string>({ bars, format, unit, ranges, range, onRange, label, ends }: {
   bars: SpendChartBar[];
@@ -40,7 +55,7 @@ export function SpendChart<T extends string>({ bars, format, unit, ranges, range
   range: T;
   onRange: (v: T) => void;
   label?: string;
-  /** Labels under the first and last point: "1 oct" … "31 oct". */
+  /** Labels under the first and last bar: "1 oct" … "31 oct". */
   ends?: [string, string];
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -50,23 +65,13 @@ export function SpendChart<T extends string>({ bars, format, unit, ranges, range
   const [shift, setShift] = useState(0);
   const pressed = useRef(false);
 
-  const n = bars.length;
-  const cur = useMemo(() => running(bars.map((b) => b.value)), [bars]);
-  const prev = useMemo(() => running(bars.map((b) => b.prev)), [bars]);
-  // both lines share one scale
-  const top = useMemo(() => Math.max(1, ...cur.map((v) => v ?? 0), ...prev.map((v) => v ?? 0)), [cur, prev]);
-  const lastCur = useMemo(() => {
-    for (let i = cur.length - 1; i >= 0; i--) if (cur[i] !== null) return i;
-    return -1;
-  }, [cur]);
-
-  const px = (i: number) => (n > 1 ? (i / (n - 1)) * 100 : 50); // % across
-  const py = (v: number) => PAD + (1 - v / top) * (H - PAD * 2); // px down from the top of the drawing
-  const points = (series: (number | null)[]) =>
-    series.flatMap((v, i) => (v === null ? [] : [`${px(i).toFixed(2)},${py(v).toFixed(2)}`])).join(' ');
+  const shown = bars.length ? bars : Array.from({ length: 31 }, () => null);
+  // both periods share the scale, so the ghost of the previous one is honest
+  const scale = useMemo(() => spendScale(bars.flatMap((b) => [b.value ?? 0, b.prev ?? 0])), [bars]);
+  const height = (b: SpendChartBar | null) => scale(b?.value);
 
   // a new range starts clean
-  useEffect(() => setSel(null), [range, n]);
+  useEffect(() => setSel(null), [range, bars.length]);
 
   // tapping anywhere else closes the tooltip
   useEffect(() => {
@@ -80,33 +85,38 @@ export function SpendChart<T extends string>({ bars, format, unit, ranges, range
 
   const pick = (clientX: number) => {
     const el = plot.current;
-    if (!el || !n) return;
-    const r = el.getBoundingClientRect();
-    const t = r.width > 0 ? (clientX - r.left) / r.width : 0;
-    const best = Math.max(0, Math.min(n - 1, Math.round(t * (n - 1))));
+    if (!el || !bars.length) return;
+    const slots = el.querySelectorAll<HTMLElement>('.ds-chart__slot');
+    let best = 0, dist = Infinity;
+    slots.forEach((s, i) => {
+      const r = s.getBoundingClientRect();
+      const d = Math.abs(r.left + r.width / 2 - clientX);
+      if (d < dist) { dist = d; best = i; }
+    });
     setSel((s) => {
-      // a light tick on each new point while scrubbing (Android; iOS ignores it)
+      // a light tick on each new bar while scrubbing (Android; iOS ignores it)
       if (s !== null && s !== best) navigator.vibrate?.(1);
       return best;
     });
   };
 
-  // keep the tooltip inside the screen
+  // where the selected bar sits, and keep the tooltip inside the screen
+  const [x, setX] = useState(0);
   useLayoutEffect(() => {
     if (sel === null || !plot.current) return;
-    const W = plot.current.offsetWidth;
-    const cx = (px(sel) / 100) * W;
+    const slot = plot.current.querySelectorAll<HTMLElement>('.ds-chart__slot')[sel];
+    if (!slot) return;
+    const cx = slot.offsetLeft + slot.offsetWidth / 2;
+    setX(cx);
     const w = tip.current?.offsetWidth ?? 0;
+    const W = plot.current.offsetWidth;
     const pad = 8;
     setShift(Math.max(-pad, Math.min(W + pad - w, cx - w / 2)) - (cx - w / 2));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel, bars]);
 
   const b = sel !== null ? bars[sel] : null;
-  const curAt = sel !== null ? cur[sel] : null;
-  const prevAt = sel !== null ? prev[sel] : null;
-  const total = cur[lastCur] ?? 0;
-  const dotBottom = (v: number) => H - py(v) - 3; // px from the bottom of the plot box, centered on a 6 px marker
+  const top = b ? Math.max(height(b), b.prev !== null ? scale(b.prev) : 0) : 0;
+  const total = bars.reduce((a, x) => a + (x.value ?? 0), 0);
 
   return (
     <div ref={root} className="ds-chart">
@@ -115,7 +125,7 @@ export function SpendChart<T extends string>({ bars, format, unit, ranges, range
         className={`ds-chart__plot${b ? ' is-picking' : ''}`}
         tabIndex={0}
         role="group"
-        aria-label={`${label ?? 'Gasto'}: ${format(total)}${unit ? ` ${unit}` : ''}. Usá las flechas para recorrer el gráfico.`}
+        aria-label={`${label ?? 'Gasto'}: ${format(total)}${unit ? ` ${unit}` : ''}. Usá las flechas para ver cada barra.`}
         onPointerDown={(e) => {
           pressed.current = true;
           (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -126,46 +136,41 @@ export function SpendChart<T extends string>({ bars, format, unit, ranges, range
         onPointerCancel={() => (pressed.current = false)}
         onPointerLeave={(e) => e.pointerType === 'mouse' && !pressed.current && setSel(null)}
         onKeyDown={(e) => {
-          if (!n) return;
+          if (!bars.length) return;
           if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
             e.preventDefault();
             const d = e.key === 'ArrowRight' ? 1 : -1;
-            setSel((s) => Math.max(0, Math.min(n - 1, (s ?? (d > 0 ? -1 : n)) + d)));
+            setSel((s) => Math.max(0, Math.min(bars.length - 1, (s ?? (d > 0 ? -1 : bars.length)) + d)));
           } else if (e.key === 'Escape') setSel(null);
         }}
       >
-        <svg className="ds-chart__svg" viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" aria-hidden="true" focusable="false">
-          <line className="ds-chart__base" x1="0" x2="100" y1={H - PAD} y2={H - PAD} />
-          {n > 0 && <polyline className="ds-chart__path is-prev" points={points(prev)} />}
-          {n > 0 && <polyline className="ds-chart__path is-cur" points={points(cur)} />}
-        </svg>
-        {/* today's end of the line (always there, so you can see where you are) */}
-        {sel === null && lastCur >= 0 && cur[lastCur] !== null && (
-          <span className="ds-chart__end" style={{ left: `${px(lastCur)}%`, bottom: dotBottom(cur[lastCur] as number) }} aria-hidden="true" />
-        )}
-        {b && sel !== null && (
+        {shown.map((bar, i) => (
+          <span key={i} className={['ds-chart__slot', bar && bar.value === null && 'is-future', sel === i && 'is-on'].filter(Boolean).join(' ')}>
+            {sel === i && bar && bar.prev !== null && <span className="ds-chart__ghost" style={{ height: scale(bar.prev) }} aria-hidden="true" />}
+            <span className="ds-chart__bar" style={{ height: height(bar) }} />
+          </span>
+        ))}
+        {b && (
           <>
-            <span className="ds-chart__line" style={{ left: `${px(sel)}%` }} aria-hidden="true" />
-            {prevAt !== null && <span className="ds-chart__pt is-prev" style={{ left: `${px(sel)}%`, bottom: dotBottom(prevAt) }} aria-hidden="true" />}
-            {curAt !== null && <span className="ds-chart__pt is-cur" style={{ left: `${px(sel)}%`, bottom: dotBottom(curAt) }} aria-hidden="true" />}
-            <div ref={tip} className="ds-chart__tip" style={{ left: `${px(sel)}%`, transform: `translateX(calc(-50% + ${shift}px))` }} role="status" aria-live="polite">
+            <span className="ds-chart__line" style={{ left: x, bottom: 4 + top + 4 }} aria-hidden="true" />
+            <div ref={tip} className="ds-chart__tip" style={{ left: x, transform: `translateX(calc(-50% + ${shift}px))` }} role="status" aria-live="polite">
               <span className="ds-chart__tip-head">
                 <span className="ds-chart__tip-title">{b.title}</span>
                 {b.sub && <span className="ds-chart__tip-label">{b.sub}</span>}
               </span>
-              {curAt !== null && (
+              {b.value !== null && (
                 <span className="ds-chart__tip-row">
                   <span className="ds-chart__dot is-cur" aria-hidden="true" />
                   <span className="ds-chart__tip-label">{b.curLabel}</span>
-                  <span>{format(curAt)}</span>
+                  <span>{format(b.value)}</span>
                   {unit && <span className="ds-chart__tip-label">{unit}</span>}
                 </span>
               )}
-              {prevAt !== null && (
+              {b.prev !== null && (
                 <span className="ds-chart__tip-row">
                   <span className="ds-chart__dot is-prev" aria-hidden="true" />
                   <span className="ds-chart__tip-label">{b.prevLabel}</span>
-                  <span>{format(prevAt)}</span>
+                  <span>{format(b.prev)}</span>
                   {unit && <span className="ds-chart__tip-label">{unit}</span>}
                 </span>
               )}
@@ -173,7 +178,7 @@ export function SpendChart<T extends string>({ bars, format, unit, ranges, range
           </>
         )}
       </div>
-      {ends && n > 0 && (
+      {ends && bars.length > 0 && (
         <div className="ds-chart__ends" aria-hidden="true">
           <span>{ends[0]}</span>
           <span>{ends[1]}</span>

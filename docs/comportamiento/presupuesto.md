@@ -267,21 +267,21 @@ Gastado 312.450 · ↓12% vs mismo día de octubre
 ```
 
 - **Por día** = libre ÷ días que quedan del mes del presupuesto (PRM-12), contando hoy. Lo que queda en los límites ya está en "sale", así que no se suma.
-- Debajo del número, una **barra del mes**: lo lleno es lo gastado sobre (gastado + libre) y una marca dice "Hoy" (la parte del mes que ya pasó). Si lo lleno pasa la marca, la barra se pone en advertencia y arriba dice "Más rápido que el mes"; si no, "A buen ritmo"; pasado, "Sin margen" con la barra llena y sin rojo (Inicio nunca juzga).
+- Debajo del número, una **barra del mes**: lo lleno es lo gastado sobre (gastado + libre) y una marca dice "Hoy" (la parte del mes que ya pasó). Si lo lleno pasa la marca, la barra se pone en advertencia y arriba dice "Más rápido que el mes"; si no, "A buen ritmo"; pasado, en rojo, "Sin margen".
 - Por día y Gastado van en una tarjeta de dos columnas.
 - **Gastado** pasa a ser contexto. La comparación es contra el mismo día del mes anterior, no contra el mes completo.
 - Sin ingreso (ni real ni planeado), arriba va "Para gastar" con lo que queda en los límites (como PRM-06) y el ritmo sale de ese número. Sin ninguno de los dos, el número grande es lo gastado, como hoy.
-- Libre menor que cero: "Te pasás por 15.000", con el mismo color de siempre (no rojo) y sin ritmo por día.
+- Libre menor que cero: "Te pasás por 15.000" en rojo y sin ritmo por día.
 
 - **Dado** libre ¢403.400 el 10 nov, con el mes del 1 al 30
 - **Entonces** dice "Unos 19.210 por día · quedan 21 días"
 
-**Límites en Inicio.** Debajo del gráfico, "Tus límites": solo los que piden atención (80% o más, o arriba del ritmo semanal de PRM-11), como **filas apiladas** (cara de la categoría, nombre, "Quedan ¢X", el porcentaje y una barra fina), hasta 3, con "Ver todos" hacia Presupuesto. Si ninguno, no aparece nada. El tono es calmado a propósito: nada en rojo ni en amarillo; pasarse se dice como un hecho ("¢4.000 sobre el límite") y la barra queda llena. El desglose completo por categoría vive en Presupuesto y en Mis finanzas.
+**Categorías en Inicio.** Solo los límites que piden atención, con los mismos círculos de PRM-08: los que van al 80% o más, o arriba de su ritmo semanal (PRM-11). Si ninguno, no aparece nada. El desglose completo por categoría vive en Presupuesto y en Mis finanzas.
 
 - **Dado** Súper al 12%, Restaurantes al 85% y Bares al 104%
-- **Entonces** Inicio muestra dos filas: Bares ("¢X sobre el límite", barra llena) y Restaurantes ("Quedan ¢Y", barra al 85%), las dos con la barra del mismo color
+- **Entonces** Inicio muestra dos círculos: Restaurantes (advertencia) y Bares (rojo)
 
-**Lo que pide acción** (pagos pendientes, por confirmar, ¿es una suscripción?) sigue arriba de la hoja, que ya se ve al abrir Inicio. El gráfico son dos líneas acumuladas, la del período actual (hasta hoy) y la del anterior, en la misma escala; tocar o arrastrar muestra el total de cada una hasta ese punto. "Gastado" toma el rango de la rueda. Pendiente: "Esta semana" con los planeados de los próximos 7 días.
+**Lo que pide acción** (pagos pendientes, por confirmar, ¿es una suscripción?) sigue arriba de la hoja, que ya se ve al abrir Inicio. El gráfico se queda: "Gastado" toma el rango de la rueda. Pendiente: "Esta semana" con los planeados de los próximos 7 días.
 
 <sub>Dónde vive: `useHomeSummary` (`daysLeft`, `attention`) y `SpendOverview` en `src/screens/Home.tsx`; `BalanceSummary extra`.</sub>
 
